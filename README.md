@@ -12,10 +12,11 @@ A CLI-based cryptocurrency portfolio tracker built in Rust.
 ## How to run
 
 Make sure you have Rust installed, then:
-
+```text
 git clone https://github.com/Natzsmart/price_tracker
 cd price_tracker
 cargo run
+```
 
 ## Rust concepts demonstrated
 
@@ -34,6 +35,7 @@ cargo run
 
 ## Project structure
 
+```text
 price_tracker/
 ├── Cargo.toml
 └── src/
@@ -41,6 +43,7 @@ price_tracker/
     ├── api.rs        # Async HTTP calls to CoinGecko
     ├── model.rs      # All data structs
     └── storage.rs    # Local JSON file persistence
+```
 
 ## Data storage
 
