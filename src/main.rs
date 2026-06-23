@@ -79,7 +79,7 @@ async fn main() {
             "2" => add_to_watchlist(&mut data),
             "3" => remove_from_watchlist(&mut data),
             "4" => view_portfolio(&data).await,
-            "5" => add_transaction(&mut data),
+            "5" => add_transaction(&mut data).await,
             "6" => view_transactions(&data),
             "7" => {
                 println!("\nGoodbye!");
@@ -157,28 +157,42 @@ async fn view_portfolio(data: &model::AppData) {
     match api::fetch_price(&coins).await {
         Ok(response) => {
             println!("\n--- Portfolio Value ---");
-            let mut total = 0.0;
+            let mut total_value = 0.0;
+            let mut total_cost = 0.0;
+
             for (coin, amount) in &data.portfolio {
                 match response.coins.get(coin) {
                     Some(price) => {
-                        let value = price.usd * amount;
-                        total += value;
+                        let current_value = price.usd * amount;
+                        let cost = data.cost_basis.get(coin).copied().unwrap_or(0.0);
+                        let pnl = current_value - cost;
+                        let pnl_symbol = if pnl >= 0.0 { "▲" } else { "▼" };
+
+                        total_value += current_value;
+                        total_cost += cost;
+
                         println!(
-                            " {} | {} units | ${:.2} each | Value: ${:.2}",
-                            coin, amount, price.usd, value
+                            " {} | {} units | ${:.2} each | Value: ${:.2} | P&L: {} ${:.2}",
+                            coin, amount, price.usd, current_value, pnl_symbol, pnl.abs()
                         );
                     }
                     None => println!(" {} | price unavailable", coin),
                 }
             }
+
+            let total_pnl = total_value - total_cost;
+            let total_symbol = if total_pnl >= 0.0 { "▲" } else { "▼" };
+
             println!("------------------------------");
-            println!(" Total Portfolio Value: ${:.2}", total);
+            println!(" Total Value:  ${:.2}", total_value);
+            println!(" Total Cost:   ${:.2}", total_cost);
+            println!(" Total P&L:    {} ${:.2}", total_symbol, total_pnl.abs());
         }
         Err(e) => println!("Failed to fetch prices: {}", e),
     }
 }
 
-fn add_transaction(data: &mut model::AppData) {
+async fn add_transaction(data: &mut model::AppData) {
     let coin = get_input("\nEnter coin name: ");
     let action = get_input("Action (buy/sell): ");
     let amount_str = get_input("Amount: ");
@@ -191,26 +205,50 @@ fn add_transaction(data: &mut model::AppData) {
         }
     };
 
+    println!("Fetching current price...");
+    let price_at_time = match api::fetch_price(&coin).await {
+        Ok(response) => {
+            match response.coins.get(&coin) {
+                Some(p) => p.usd,
+                None => {
+                    println!("Could not fetch price for '{}'. Transaction cancelled.", coin);
+                    return;
+                }
+            }
+        }
+        Err(_) => {
+            println!("Network error. Transaction cancelled.");
+            return;
+        }
+    };
+
     let transaction = model::Transaction {
         coin: coin.clone(),
         amount,
         action: action.clone(),
         timestamp: chrono::Utc::now(),
+        price_at_time,
     };
 
     data.transactions.push(transaction);
 
-    let entry = data.portfolio.entry(coin.clone()).or_insert(0.0);
+    let portfolio_entry = data.portfolio.entry(coin.clone()).or_insert(0.0);
     if action == "buy" {
-        *entry += amount;
+        *portfolio_entry += amount;
+        let cost_entry = data.cost_basis.entry(coin.clone()).or_insert(0.0);
+        *cost_entry += amount * price_at_time;
     } else if action == "sell" {
-        *entry -= amount;
-        if *entry <= 0.0 {
+        *portfolio_entry -= amount;
+        if *portfolio_entry <= 0.0 {
             data.portfolio.remove(&coin);
+            data.cost_basis.remove(&coin);
         }
     }
 
-    println!("Transaction recorded.");
+    println!(
+        "Transaction recorded. Price at time: ${:.2}",
+        price_at_time
+    );
 }
 
 fn view_transactions(data: &model::AppData) {
